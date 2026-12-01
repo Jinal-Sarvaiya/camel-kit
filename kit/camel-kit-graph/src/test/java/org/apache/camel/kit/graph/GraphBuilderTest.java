@@ -237,6 +237,48 @@ class GraphBuilderTest {
         assertEquals(0, empty.graph().nodeCount());
     }
 
+    @Test
+    void muleParserRegistrationWorksWhenMovedIntoPack() {
+        // Issue #200: Verify parser registration doesn't break when parser moves into pack
+        // Test with real Mule 3.x and 4.x fixtures to validate graph structure
+
+        // Test Mule 3.x fixture
+        GraphBuildResult mule3Result = new GraphBuilder().buildWithDiagnostics(TEST_PROJECT.resolve("mule3"));
+        assertTrue(mule3Result.successful(), mule3Result::failureSummary);
+        assertTrue(mule3Result.graph().hasNode("mule-flow:legacy-order-flow"),
+                "Mule 3 graph should contain legacy-order-flow");
+
+        ParserDiagnostic mule3Diagnostic = findDiagnostic(mule3Result, "MuleXmlFlowParser");
+        assertFalse(mule3Diagnostic.scannedFiles().isEmpty(),
+                "Parser diagnostic should identify scanned XML files");
+        assertTrue(mule3Diagnostic.scannedFiles().stream()
+                .anyMatch(f -> f.contains("legacy-flow.xml")),
+                "Parser diagnostic should identify legacy-flow.xml");
+
+        // Test Mule 4.x fixture
+        GraphBuildResult mule4Result = new GraphBuilder().buildWithDiagnostics(TEST_PROJECT.resolve("mule4"));
+        assertTrue(mule4Result.successful(), mule4Result::failureSummary);
+        assertTrue(mule4Result.graph().hasNode("mule-subflow:enrich-order-subflow"),
+                "Mule 4 graph should contain enrich-order-subflow");
+        assertTrue(mule4Result.graph().hasNode("mule-subflow:validate-order-subflow"),
+                "Mule 4 graph should contain validate-order-subflow");
+
+        // Verify that enrich-order-subflow calls validate-order-subflow
+        List<GraphEdge> refs = mule4Result.graph()
+                .getOutgoingEdges("mule-subflow:enrich-order-subflow").stream()
+                .filter(e -> e.to().equals("mule-subflow:validate-order-subflow"))
+                .toList();
+        assertFalse(refs.isEmpty(),
+                "enrich-order-subflow should call validate-order-subflow");
+
+        ParserDiagnostic mule4Diagnostic = findDiagnostic(mule4Result, "MuleXmlFlowParser");
+        assertFalse(mule4Diagnostic.scannedFiles().isEmpty(),
+                "Parser diagnostic should identify scanned XML files");
+        assertTrue(mule4Diagnostic.scannedFiles().stream()
+                .anyMatch(f -> f.contains("order-processing.xml")),
+                "Parser diagnostic should identify order-processing.xml");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "XML", ".xml", "dir/xml", "dir\\xml"})
     void rejectsInvalidExtensionsWithTheProviderId(String extension) {
