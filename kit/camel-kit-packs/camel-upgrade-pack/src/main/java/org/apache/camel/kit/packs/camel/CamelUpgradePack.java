@@ -1,0 +1,120 @@
+package org.apache.camel.kit.packs.camel;
+
+import org.apache.camel.kit.graph.ProjectGraph;
+import org.apache.camel.kit.graph.RuntimeDetector;
+import org.apache.camel.kit.graph.model.GraphTypeAdapter;
+import org.apache.camel.kit.graph.parser.MigrationParser;
+import org.apache.camel.kit.graph.parser.XmlRouteParser;
+import org.apache.camel.kit.graph.parser.JavaGraphParser;
+import org.apache.camel.kit.graph.adapter.camel.CamelGraphAdapter;
+import org.apache.camel.kit.packs.MigrationPack;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Camel upgrade pack - handles Apache Camel 2.x and 3.x to Camel 4.x migrations.
+ *
+ * This pack is responsible for:
+ * - Detecting Camel 2.x and 3.x projects
+ * - Upgrading to Camel 4.x with YAML DSL
+ * - Handling breaking API changes
+ * - Component deprecations and replacements
+ *
+ * Separated from Fuse migration per Issue #200.
+ * Note: Does NOT include JBoss Fuse - see FuseMigrationPack for that.
+ */
+public class CamelUpgradePack implements MigrationPack {
+
+    private final CamelGraphAdapter graphAdapter = new CamelGraphAdapter();
+
+    @Override
+    public String packId() {
+        return "camel-upgrade";
+    }
+
+    @Override
+    public String displayName() {
+        return "Apache Camel Upgrade (2.x/3.x → 4.x)";
+    }
+
+    @Override
+    public List<String> supportedVersions() {
+        // Separate testing required for each version per Issue #200
+        return List.of("2.x", "3.x");
+    }
+
+    @Override
+    public double detectSource(ProjectGraph graph) {
+        // Check for Apache Camel dependencies (but NOT Fuse)
+        double confidence = 0.0;
+
+        String camelVersion = RuntimeDetector.findArtifactVersion(graph, "org.apache.camel", "camel-core");
+        if (camelVersion == null) {
+            camelVersion = RuntimeDetector.findMavenProperty(graph, "camel.version");
+        }
+
+        if (camelVersion != null) {
+            // Check it's NOT a Fuse/Red Hat version
+            if (!camelVersion.contains("redhat") && !camelVersion.contains("fuse")) {
+                if (camelVersion.startsWith("2.") || camelVersion.startsWith("3.")) {
+                    confidence = 1.0;
+                }
+            }
+        }
+
+        // Check for Camel routes
+        int routes = graph.findByType(CamelGraphAdapter.ROUTE).size();
+        if (routes > 0 && confidence == 0.0) {
+            confidence = 0.5; // Might be Camel even without version info
+        }
+
+        return confidence;
+    }
+
+    @Override
+    public GraphTypeAdapter getGraphAdapter() {
+        return graphAdapter;
+    }
+
+    @Override
+    public List<MigrationParser> getParsers() {
+        return List.of(
+                new XmlRouteParser(),
+                new JavaGraphParser()
+        );
+    }
+
+    @Override
+    public List<String> getMigrationGuides() {
+        return List.of(
+                "skills/camel-migrate/guides/camel-2x-to-4x.md",
+                "skills/camel-migrate/guides/camel-3x-to-4x.md",
+                "skills/camel-migrate/guides/camel-component-changes.md",
+                "skills/camel-migrate/guides/camel-yaml-dsl.md"
+        );
+    }
+
+    @Override
+    public boolean enabledByDefault() {
+        return false;
+    }
+
+    @Override
+    public Optional<String> detectVersion(ProjectGraph graph) {
+        String camelVersion = RuntimeDetector.findArtifactVersion(graph, "org.apache.camel", "camel-core");
+        if (camelVersion == null) {
+            camelVersion = RuntimeDetector.findMavenProperty(graph, "camel.version");
+        }
+
+        if (camelVersion != null && !camelVersion.contains("redhat") && !camelVersion.contains("fuse")) {
+            if (camelVersion.startsWith("2.")) {
+                return Optional.of("2.x");
+            } else if (camelVersion.startsWith("3.")) {
+                return Optional.of("3.x");
+            }
+        }
+
+        return Optional.empty();
+    }
+}
